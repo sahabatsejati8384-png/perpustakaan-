@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Perpustakaan Elektronik</title>
-<meta name="claude:search" content="Aplikasi perpustakaan elektronik berbentuk rak buku. Pengguna menambah buku teks atau PDF, mencari, dan membaca. Data tersimpan di perangkat. Disebut juga perpustakaan digital atau e-library.">
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#eef2ef;--card:#fff;--ink:#14261f;--mute:#566b62;--accent:#0f6b52;--on:#fff;--line:#cbd8d1;--shelf:#8a6a45;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
@@ -36,25 +35,21 @@ canvas{max-width:100%;background:#fff;display:block;margin:auto}
 <body>
 <main>
 <h1>Perpustakaan Elektronik</h1>
-<nav><button data-v="rak">Rak buku</button><button data-v="tambah">Tambah buku</button></nav>
+<nav><button data-v="rak">Rak buku</button><button data-v="tambah" hidden>Tambah buku</button><button id="auth">Masuk admin</button></nav>
 <div id="app"></div>
 <p id="msg" role="status"></p>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>firebase.initializeApp({apiKey:"AIzaSyBSJPA8H2CqzWYPDXdCMTpvWTRT4DXabqg",authDomain:"perpustakaan-digital-591ea.firebaseapp.com",projectId:"perpustakaan-digital-591ea",appId:"1:486913093912:web:c08cfb676fed3139e72e6d"});</script>
 <script>
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const say=t=>$('#msg').textContent=t;
-let books=[
- {id:1,title:'Adab Menuntut Ilmu',author:'Contoh',cat:'Akidah Akhlak',text:'1. Meluruskan niat karena Allah.\n2. Menghormati guru.\n3. Bersungguh-sungguh dan sabar.\n4. Mengamalkan ilmu yang dipelajari.'},
- {id:2,title:'Mufradat di Sekolah',author:'Contoh',cat:'Bahasa Arab',text:'مَدْرَسَةٌ = sekolah\nكِتَابٌ = buku\nقَلَمٌ = pena\nأُسْتَاذٌ = guru\nمَكْتَبَةٌ = perpustakaan'},
- {id:3,title:'Rukun Iman',author:'Contoh',cat:'Akidah Akhlak',text:'Iman kepada Allah, malaikat, kitab, rasul, hari akhir, serta qada dan qadar.'}
-], view='rak', q='', cat='';
-try{const s=JSON.parse(localStorage.getItem('perpus'));if(s){books=s.books}}catch(e){}
-function save(){try{localStorage.setItem('perpus',JSON.stringify({books}))}catch(e){say('Penyimpanan penuh atau diblokir; perubahan hanya bertahan sampai halaman ditutup.')}}
-const mem={};
-function idb(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open('perpus',1);o.onupgradeneeded=()=>o.result.createObjectStore('f');o.onerror=()=>no(o.error);o.onsuccess=()=>{const t=o.result.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)}})}
+const DOMAIN='@perpus.example.com', ADMIN='admin'+DOMAIN;
+const db=firebase.firestore(), auth=firebase.auth();
+let books=[], view='rak', q='', cat='', admin=false;
 const colors=['#0f6b52','#7a2e3a','#27507a','#8a5a12','#54407a'];
 const color=c=>colors[[...c].reduce((a,x)=>a+x.charCodeAt(0),0)%colors.length];
 
@@ -63,7 +58,7 @@ function rak(){
  app.innerHTML=`<div class="row"><input id="q" type="search" placeholder="Cari judul atau penulis" aria-label="Cari" value="${esc(q)}"><select id="c" aria-label="Kategori"><option value="">Semua kategori</option>${cats.map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="shelf" id="s"></div>`;
  const draw=()=>{const list=books.filter(b=>(!cat||b.cat===cat)&&(b.title+' '+b.author).toLowerCase().includes(q.toLowerCase()));
   $('#s').innerHTML=list.map(b=>`<div class="slot"><button class="book" data-id="${b.id}" style="background:${color(b.cat)}"><b dir="auto">${esc(b.title)}</b><small>${esc(b.author)}</small></button></div>`).join('')||'<p class="mute">Tidak ada buku. Ubah pencarian atau tambah buku baru.</p>';
-  document.querySelectorAll('.book').forEach(el=>el.onclick=()=>detail(+el.dataset.id))};
+  document.querySelectorAll('.book').forEach(el=>el.onclick=()=>detail(el.dataset.id))};
  $('#q').oninput=e=>{q=e.target.value;draw()};
  $('#c').onchange=e=>{cat=e.target.value;draw()};
  draw();
@@ -75,50 +70,36 @@ function detail(id){
  <div class="row"><button id="bk">Kembali ke rak</button><button id="del">Hapus buku</button></div></div>
  <div class="panel" id="read">${b.text?`<div class="text" dir="auto">${esc(b.text)}</div>`:''}</div>`;
  $('#bk').onclick=()=>go('rak');
- $('#del').onclick=e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Tekan lagi untuk menghapus';return}
-  books=books.filter(x=>x.id!==id);save();if(b.pdf)idb('readwrite',s=>s.delete(id)).catch(()=>{});go('rak')};
- if(b.pdf)pdf(id);
-}
-
-async function pdf(id){
- const box=$('#read');box.textContent='Membuka PDF…';
- try{
-  const file=mem[id]||await idb('readonly',s=>s.get(id));
-  const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
-  if(!box.isConnected)return;
-  box.innerHTML='';
-  const first=(await doc.getPage(1)).getViewport({scale:1});
-  const io=new IntersectionObserver(list=>list.forEach(async({target:el,isIntersecting})=>{
-   el.seen=isIntersecting;
-   if(!isIntersecting){el.textContent='';return}
-   const page=await doc.getPage(+el.dataset.n),base=page.getViewport({scale:1});
-   if(!el.seen||el.firstChild)return;
-   el.style.aspectRatio=base.width+'/'+base.height;
-   const v=page.getViewport({scale:el.clientWidth/base.width*2}),cv=document.createElement('canvas');
-   cv.width=v.width;cv.height=v.height;cv.style.width='100%';el.append(cv);
-   page.render({canvasContext:cv.getContext('2d'),viewport:v}).promise.catch(()=>{});
-  }),{rootMargin:'600px 0px'});
-  for(let n=1;n<=doc.numPages;n++){
-   const el=document.createElement('div');el.dataset.n=n;el.setAttribute('aria-label','Halaman '+n);
-   el.style.cssText=`aspect-ratio:${first.width}/${first.height};margin-bottom:12px;background:#fff`;
-   box.append(el);io.observe(el);
-  }
- }catch(e){box.textContent='PDF tidak bisa dibuka. Hapus buku ini lalu unggah ulang berkasnya.'}
+ $('#del').hidden=!admin;
+ $('#del').onclick=async e=>{const t=e.target;if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Tekan lagi untuk menghapus';return}
+  t.disabled=true;
+  try{await db.collection('books').doc(id).delete();go('rak')}catch(err){say('Gagal menghapus: '+err.message)}};
+ if(/^[\w-]+$/.test(b.drive||''))$('#read').insertAdjacentHTML('beforeend',`<iframe title="PDF" src="https://drive.google.com/file/d/${b.drive}/preview" style="width:100%;height:75vh;border:0" allow="autoplay"></iframe><p><a href="https://drive.google.com/file/d/${b.drive}/view" target="_blank" rel="noopener">Buka di Google Drive</a></p>`);
 }
 
 function tambah(){
- app.innerHTML=`<div class="panel"><label>Judul<input id="t"></label><label>Penulis<input id="a"></label><label>Kategori<input id="k" placeholder="misalnya Bahasa Arab"></label><label>Berkas PDF<input id="f" type="file" accept="application/pdf"></label><label>Atau ketik isi buku<textarea id="x" rows="6" dir="auto"></textarea></label><button class="p" id="ok">Simpan buku</button></div>`;
- $('#ok').onclick=async()=>{const title=$('#t').value.trim(),f=$('#f').files[0],text=$('#x').value.trim();
-  if(!title||(!f&&!text))return say('Isi judul, lalu pilih PDF atau ketik isi buku.');
-  const id=Date.now(),b={id,title,author:$('#a').value.trim()||'Tanpa penulis',cat:$('#k').value.trim()||'Umum',text:f?'':text,pdf:!!f};
-  $('#ok').disabled=true;let warn='';
-  if(f){mem[id]=f;try{await idb('readwrite',s=>s.put(f,id))}catch(e){warn=' PDF hanya tersimpan sampai halaman ditutup.'}}
-  books.push(b);save();q=cat='';go('rak');say('Buku disimpan.'+warn)};
+ app.innerHTML=`<div class="panel"><label>Judul<input id="t"></label><label>Penulis<input id="a"></label><label>Kategori<input id="k" placeholder="misalnya Bahasa Arab"></label><label>Tautan PDF Google Drive<input id="f" type="url" placeholder="https://drive.google.com/file/d/..."></label><label>Atau ketik isi buku<textarea id="x" rows="6" dir="auto"></textarea></label><button class="p" id="ok">Simpan buku</button></div>`;
+ $('#ok').onclick=async()=>{const title=$('#t').value.trim(),f=$('#f').value.trim(),text=$('#x').value.trim();
+  if(!title||(!f&&!text))return say('Isi judul, lalu tempel tautan PDF atau ketik isi buku.');
+  const drive=f?(f.match(/(?:\/d\/|[?&]id=)([\w-]{20,})/)||[])[1]:'';
+  if(f&&!drive)return say('Tautan Google Drive tidak dikenali.');
+  $('#ok').disabled=true;say('Menyimpan…');
+  try{
+   await db.collection('books').add({title,author:$('#a').value.trim()||'Tanpa penulis',cat:$('#k').value.trim()||'Umum',text,drive,created:Date.now()});
+   q=cat='';go('rak');say('Buku disimpan.')
+  }catch(e){$('#ok').disabled=false;say('Gagal menyimpan: '+e.message)}};
 }
 
-function go(v){view=v;say('');document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v));({rak,tambah})[v]()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
+function go(v){view=v;say('');document.querySelectorAll('nav [data-v]').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v));({rak,tambah})[v]()}
+document.querySelectorAll('nav [data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));
 go('rak');
+function masuk(){
+ say('');app.innerHTML=`<div class="panel"><label>Username<input id="u" autocomplete="username" autocapitalize="none"></label><label>Kata sandi<input id="pw" type="password" autocomplete="current-password"></label><button class="p" id="in">Masuk</button></div>`;
+ $('#in').onclick=()=>auth.signInWithEmailAndPassword($('#u').value.trim().toLowerCase()+DOMAIN,$('#pw').value).catch(()=>say('Username atau kata sandi salah.'));
+}
+$('#auth').onclick=()=>auth.currentUser?auth.signOut():masuk();
+auth.onAuthStateChanged(u=>{admin=!!u&&u.email===ADMIN;$('[data-v="tambah"]').hidden=!admin;$('#auth').textContent=u?'Keluar':'Masuk admin';if(u&&!admin)say('Akun ini bukan admin.');go('rak')});
+db.collection('books').orderBy('created','desc').onSnapshot(r=>{books=r.docs.map(d=>({...d.data(),id:d.id}));if(view==='rak'&&$('#s'))rak()},e=>say('Gagal memuat buku: '+e.message));
 </script>
 </body>
 </html>
