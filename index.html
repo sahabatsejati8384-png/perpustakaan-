@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Perpustakaan Elektronik</title>
+<meta name="claude:search" content="Aplikasi perpustakaan elektronik berbentuk rak buku. Pengguna menambah buku teks atau PDF, mencari, dan membaca. Data tersimpan di perangkat. Disebut juga perpustakaan digital atau e-library.">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2ef;--card:#fff;--ink:#14261f;--mute:#566b62;--accent:#0f6b52;--on:#fff;--line:#cbd8d1;--shelf:#8a6a45;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101a16;--card:#19261f;--ink:#e6efea;--mute:#9db2a8;--accent:#5cc7a4;--on:#08231a;--line:#2e433a;--shelf:#6d5234;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101a16;--card:#19261f;--ink:#e6efea;--mute:#9db2a8;--accent:#5cc7a4;--on:#08231a;--line:#2e433a;--shelf:#6d5234;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}
+h1,h2{font-family:Amiri,Georgia,serif;margin:0 0 8px;line-height:1.3}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+input,select,textarea{width:100%}
+button{cursor:pointer}
+button.p{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+nav button[aria-current="true"]{background:var(--ink);color:var(--bg)}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:22px 0;margin-top:16px}
+.slot{border-bottom:10px solid var(--shelf);display:flex;align-items:flex-end;justify-content:center;padding:0 6px}
+.book{width:100%;aspect-ratio:2/3;border:0;border-radius:3px 8px 8px 3px;border-left:8px solid #0004;color:#fff;display:flex;flex-direction:column;justify-content:space-between;text-align:left;padding:8px;overflow:hidden}
+.book b{font:700 16px/1.35 Amiri,serif;overflow-wrap:anywhere}
+.book small{font-size:12px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:12px}
+label{display:block;margin:10px 0;font-weight:600}
+.text{white-space:pre-wrap;font:19px/1.9 Amiri,Georgia,serif;max-width:65ch}
+canvas{max-width:100%;background:#fff;display:block;margin:auto}
+.mute{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Perpustakaan Elektronik</h1>
+<nav><button data-v="rak">Rak buku</button><button data-v="tambah">Tambah buku</button></nav>
+<div id="app"></div>
+<p id="msg" role="status"></p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const say=t=>$('#msg').textContent=t;
+let books=[
+ {id:1,title:'Adab Menuntut Ilmu',author:'Contoh',cat:'Akidah Akhlak',text:'1. Meluruskan niat karena Allah.\n2. Menghormati guru.\n3. Bersungguh-sungguh dan sabar.\n4. Mengamalkan ilmu yang dipelajari.'},
+ {id:2,title:'Mufradat di Sekolah',author:'Contoh',cat:'Bahasa Arab',text:'مَدْرَسَةٌ = sekolah\nكِتَابٌ = buku\nقَلَمٌ = pena\nأُسْتَاذٌ = guru\nمَكْتَبَةٌ = perpustakaan'},
+ {id:3,title:'Rukun Iman',author:'Contoh',cat:'Akidah Akhlak',text:'Iman kepada Allah, malaikat, kitab, rasul, hari akhir, serta qada dan qadar.'}
+], view='rak', q='', cat='';
+try{const s=JSON.parse(localStorage.getItem('perpus'));if(s){books=s.books}}catch(e){}
+function save(){try{localStorage.setItem('perpus',JSON.stringify({books}))}catch(e){say('Penyimpanan penuh atau diblokir; perubahan hanya bertahan sampai halaman ditutup.')}}
+const mem={};
+function idb(mode,fn){return new Promise((ok,no)=>{const o=indexedDB.open('perpus',1);o.onupgradeneeded=()=>o.result.createObjectStore('f');o.onerror=()=>no(o.error);o.onsuccess=()=>{const t=o.result.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)}})}
+const colors=['#0f6b52','#7a2e3a','#27507a','#8a5a12','#54407a'];
+const color=c=>colors[[...c].reduce((a,x)=>a+x.charCodeAt(0),0)%colors.length];
+
+function rak(){
+ const cats=[...new Set(books.map(b=>b.cat))];
+ app.innerHTML=`<div class="row"><input id="q" type="search" placeholder="Cari judul atau penulis" aria-label="Cari" value="${esc(q)}"><select id="c" aria-label="Kategori"><option value="">Semua kategori</option>${cats.map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="shelf" id="s"></div>`;
+ const draw=()=>{const list=books.filter(b=>(!cat||b.cat===cat)&&(b.title+' '+b.author).toLowerCase().includes(q.toLowerCase()));
+  $('#s').innerHTML=list.map(b=>`<div class="slot"><button class="book" data-id="${b.id}" style="background:${color(b.cat)}"><b dir="auto">${esc(b.title)}</b><small>${esc(b.author)}</small></button></div>`).join('')||'<p class="mute">Tidak ada buku. Ubah pencarian atau tambah buku baru.</p>';
+  document.querySelectorAll('.book').forEach(el=>el.onclick=()=>detail(+el.dataset.id))};
+ $('#q').oninput=e=>{q=e.target.value;draw()};
+ $('#c').onchange=e=>{cat=e.target.value;draw()};
+ draw();
+}
+
+function detail(id){
+ say('');const b=books.find(x=>x.id===id);
+ app.innerHTML=`<div class="panel"><h2 dir="auto">${esc(b.title)}</h2><p class="mute">${esc(b.author)}, ${esc(b.cat)}</p>
+ <div class="row"><button id="bk">Kembali ke rak</button><button id="del">Hapus buku</button></div></div>
+ <div class="panel" id="read">${b.text?`<div class="text" dir="auto">${esc(b.text)}</div>`:''}</div>`;
+ $('#bk').onclick=()=>go('rak');
+ $('#del').onclick=e=>{if(!e.target.dataset.sure){e.target.dataset.sure=1;e.target.textContent='Tekan lagi untuk menghapus';return}
+  books=books.filter(x=>x.id!==id);save();if(b.pdf)idb('readwrite',s=>s.delete(id)).catch(()=>{});go('rak')};
+ if(b.pdf)pdf(id);
+}
+
+async function pdf(id){
+ const box=$('#read');box.textContent='Membuka PDF…';
+ try{
+  const file=mem[id]||await idb('readonly',s=>s.get(id));
+  const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+  if(!box.isConnected)return;
+  box.innerHTML='';
+  const first=(await doc.getPage(1)).getViewport({scale:1});
+  const io=new IntersectionObserver(list=>list.forEach(async({target:el,isIntersecting})=>{
+   el.seen=isIntersecting;
+   if(!isIntersecting){el.textContent='';return}
+   const page=await doc.getPage(+el.dataset.n),base=page.getViewport({scale:1});
+   if(!el.seen||el.firstChild)return;
+   el.style.aspectRatio=base.width+'/'+base.height;
+   const v=page.getViewport({scale:el.clientWidth/base.width*2}),cv=document.createElement('canvas');
+   cv.width=v.width;cv.height=v.height;cv.style.width='100%';el.append(cv);
+   page.render({canvasContext:cv.getContext('2d'),viewport:v}).promise.catch(()=>{});
+  }),{rootMargin:'600px 0px'});
+  for(let n=1;n<=doc.numPages;n++){
+   const el=document.createElement('div');el.dataset.n=n;el.setAttribute('aria-label','Halaman '+n);
+   el.style.cssText=`aspect-ratio:${first.width}/${first.height};margin-bottom:12px;background:#fff`;
+   box.append(el);io.observe(el);
+  }
+ }catch(e){box.textContent='PDF tidak bisa dibuka. Hapus buku ini lalu unggah ulang berkasnya.'}
+}
+
+function tambah(){
+ app.innerHTML=`<div class="panel"><label>Judul<input id="t"></label><label>Penulis<input id="a"></label><label>Kategori<input id="k" placeholder="misalnya Bahasa Arab"></label><label>Berkas PDF<input id="f" type="file" accept="application/pdf"></label><label>Atau ketik isi buku<textarea id="x" rows="6" dir="auto"></textarea></label><button class="p" id="ok">Simpan buku</button></div>`;
+ $('#ok').onclick=async()=>{const title=$('#t').value.trim(),f=$('#f').files[0],text=$('#x').value.trim();
+  if(!title||(!f&&!text))return say('Isi judul, lalu pilih PDF atau ketik isi buku.');
+  const id=Date.now(),b={id,title,author:$('#a').value.trim()||'Tanpa penulis',cat:$('#k').value.trim()||'Umum',text:f?'':text,pdf:!!f};
+  $('#ok').disabled=true;let warn='';
+  if(f){mem[id]=f;try{await idb('readwrite',s=>s.put(f,id))}catch(e){warn=' PDF hanya tersimpan sampai halaman ditutup.'}}
+  books.push(b);save();q=cat='';go('rak');say('Buku disimpan.'+warn)};
+}
+
+function go(v){view=v;say('');document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v));({rak,tambah})[v]()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
+go('rak');
+</script>
+</body>
+</html>
